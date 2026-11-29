@@ -130,7 +130,21 @@
       margin-bottom: 0.15rem;
     }
 
-    /* Buttons */
+    /* Buttons and page links styled as buttons */
+    .button-link {
+      display: inline-block;
+      font: inherit;
+      font-weight: 600;
+      background: var(--accent);
+      color: var(--accent-text);
+      text-decoration: none;
+      border: none;
+      border-radius: 8px;
+      padding: 0.75rem 1.75rem;
+      cursor: pointer;
+    }
+    .button-link:hover { filter: brightness(1.08); }
+
     button {
       font: inherit;
       font-weight: 600;
@@ -170,7 +184,7 @@
         <li><a href="#openings">Opening Training</a></li>
         <li><a href="#middlegame">Middlegame Training</a></li>
         <li><a href="#endgame">Endgame Training</a></li>
-        <li><a href="#engine">Chess Engine</a></li>
+        <li><a href="engine.html">Chess Engine</a></li>
         <li><a href="#contact">Contact</a></li>
       </ul>
     </nav>
@@ -187,7 +201,7 @@
       </p>
       <p>
         <a href="#openings">Start with openings</a> |
-        <a href="#engine">Try the engine</a>
+        <a href="engine.html">Try the engine</a>
       </p>
     </section>
 
@@ -248,7 +262,7 @@
         <li><strong>Adjustable strength:</strong> Set the engine to match your level.</li>
         <li><strong>Import and export:</strong> Use PGN or FEN to bring in your own games and positions.</li>
       </ul>
-      <button type="button">Open the engine</button>
+      <a class="button-link" href="engine.html">Open the engine</a>
     </section>
 
   </main>
