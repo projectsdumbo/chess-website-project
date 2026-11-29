@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Play chess against Stockfish at three difficulty levels with a live evaluation bar.">
+  <title>Chess Engine – Nova Chess</title>
+
+  <style>
+    :root {
+      --bg: #15181b;
+      --surface: #1d2226;
+      --surface-2: #252c31;
+      --line: #2c343a;
+      --text: #e9e7e2;
+      --muted: #9aa3a9;
+      --accent: #8fc48f;
+      --accent-text: #11200f;
+      --sq-light: #dcbc8a;
+      --sq-dark: #96673f;
+      --warn: #e0a96d;
+      --bad: #e07a6d;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.6;
+      text-align: center;
+    }
+
+    a { color: var(--accent); }
+    a:focus-visible, button:focus-visible, select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    /* Header and navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+      padding: 1rem 1.25rem 0.75rem;
+    }
+    header h1 { margin: 0; font-size: 1.5rem; letter-spacing: 0.02em; }
+    header h1 a { color: var(--text); text-decoration: none; }
+    header > p { display: none; }
+    nav ul {
+      list-style: none; margin: 0.5rem 0 0; padding: 0;
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1.5rem;
+    }
+    nav a { color: var(--muted); text-decoration: none; font-size: 0.95rem; }
+    nav a:hover, nav a[aria-current="page"] { color: var(--text); }
+
+    main { max-width: 1040px; margin: 0 auto; padding: 0 1.25rem; }
+    footer { max-width: 760px; margin: 0 auto; padding: 3rem 1.25rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.9rem; }
+    footer h2 { font-size: 1.25rem; color: var(--text); margin: 0 0 1rem; }
+
+    #engine { padding: 2.5rem 0 3rem; }
+    h2.title { margin: 0 0 0.5rem; font-size: 2rem; line-height: 1.2; }
+    .lead { max-width: 60ch; margin: 0 auto; color: var(--muted); }
+
+    /* Page layout: board on the left, panel on the right */
+    .game {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 320px;
+      gap: 1.5rem;
+      align-items: start;
+      max-width: 1000px;
+      margin: 2rem auto 0;
+      text-align: left;
+    }
+
+    /* Board area: [eval bar | board] with player cards above and below */
+    .board-area {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr);
+      grid-template-rows: auto auto auto;
+      column-gap: 10px;
+      row-gap: 8px;
+    }
+    .player-card {
+      grid-column: 2;
+      display: flex; align-items: center; gap: 0.6rem;
+      min-height: 2rem; font-weight: 600;
+    }
+    #card-top { grid-row: 1; }
+    #card-bottom { grid-row: 3; }
+    .dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid #555; flex: none; }
+    .dot.w { background: #f1efe8; }
+    .dot.b { background: #16191c; border-color: #666; }
+    .tag { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+
+    /* Evaluation bar */
+    .evalbar {
+      grid-column: 1; grid-row: 2;
+      position: relative;
+      background: #2a3036;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .eval-fill {
+      position: absolute; left: 0; right: 0;
+      height: 50%;
+      background: #f1efe8;
+      transition: height 0.45s ease;
+    }
+    .eval-label {
+      position: absolute; left: 0; right: 0; z-index: 2;
+      text-align: center; font-size: 0.6rem; font-weight: 700; line-height: 1.2;
+      padding: 4px 0; pointer-events: none;
+    }
+
+    /* Board */
+    .board-slot { grid-column: 2; grid-row: 2; min-width: 0; }
+    #board {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      grid-template-rows: repeat(8, minmax(0, 1fr));
+      aspect-ratio: 1 / 1;
+      width: 100%;
+      border-radius: 4px;
+      overflow: hidden;
+      container-type: inline-size;
+      touch-action: none;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+    }
+    .square {
+      --x: 0; --y: 0;
+      position: relative;
+      display: flex; align-items: center; justify-content: center;
+      margin: 0; padding: 0; border: none; border-radius: 0;
+      font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif;
+      font-size: min(9vw, 52px);
+      font-size: 10.5cqw;
+      line-height: 1;
+      cursor: pointer;
+      color: inherit;
+      min-width: 0; min-height: 0;
+      user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+    }
+    /* Plain colours show until the wood texture is ready. */
+    #board:not(.textured) .square.light { background-color: var(--sq-light); }
+    #board:not(.textured) .square.dark { background-color: var(--sq-dark); }
+    /* "tile" mode: every square of a colour gets the same texture. */
+    #board.tile .square.light { background-image: var(--tex-light); background-size: 100% 100%; }
+    #board.tile .square.dark { background-image: var(--tex-dark); background-size: 100% 100%; }
+    .square.last::before { content: ""; position: absolute; inset: 0; background: rgba(155, 199, 0, 0.41); }
+    .square.selected::before { content: ""; position: absolute; inset: 0; background: rgba(20, 85, 30, 0.5); }
+    .square.check::before {
+      content: ""; position: absolute; inset: 0;
+      background: radial-gradient(ellipse at center, rgba(255, 0, 0, 1) 0%, rgba(231, 0, 0, 1) 25%, rgba(169, 0, 0, 0) 89%, rgba(158, 0, 0, 0) 100%);
+    }
+    .square.target::after {
+      content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%;
+      background: rgba(20, 85, 0, 0.5);
+    }
+    .square.target.has-piece::after {
+      width: 100%; height: 100%; border-radius: 50%;
+      background: radial-gradient(transparent 0%, transparent 79%, rgba(20, 85, 0, 0.3) 80%);
+    }
+    .piece { position: relative; z-index: 1; pointer-events: none; }
+    .square::before, .square::after { transition: opacity 0.15s ease; }
+    @media (prefers-reduced-motion: reduce) {
+      .eval-fill { transition: none; }
+    }
+    img.piece { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none; }
+    .drag-ghost {
+      position: fixed; left: 0; top: 0; z-index: 1000;
+      pointer-events: none; cursor: grabbing;
+      filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.35));
+      will-change: transform;
+    }
+    .glyph.w { color: #fffdf5; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 1px 3px #000; }
+    .glyph.b { color: #16191c; text-shadow: 0 0 2px rgba(255, 255, 255, 0.5); }
+    .coord {
+      position: absolute; font-size: 0.7rem; line-height: 1; font-family: system-ui, sans-serif;
+      font-weight: 700; pointer-events: none; z-index: 2;
+    }
+    .coord.rank { top: 3px; right: 4px; }
+    .coord.file { bottom: 3px; left: 4px; }
+    .square.light .coord { color: var(--sq-dark); }
+    .square.dark .coord { color: var(--sq-light); }
+
+    /* Side panel */
+    .side {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 1rem;
+      display: flex; flex-direction: column; gap: 1rem;
+    }
+    .pill {
+      display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+      background: var(--surface-2); border-radius: 8px; padding: 0.5rem 0.75rem; font-size: 0.9rem;
+    }
+    .pill-state { display: flex; align-items: center; gap: 0.5rem; }
+    .led { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); flex: none; }
+    .led.ready { background: var(--accent); }
+    .led.failed { background: var(--bad); }
+
+    #status { margin: 0; font-weight: 700; font-size: 1.05rem; min-height: 1.6em; }
+    #eval-text { margin: 0; color: var(--muted); font-size: 0.9rem; }
+    #notice { margin: 0; color: var(--warn); font-size: 0.85rem; min-height: 1.2em; }
+
+    #moves {
+      background: var(--surface-2);
+      border-radius: 8px;
+      padding: 0.5rem 0.75rem;
+      height: 210px;
+      overflow-y: auto;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+    .move-row { display: grid; grid-template-columns: 2.2rem 1fr 1fr; padding: 1px 0; }
+    .move-row .num { color: #6d777e; }
+    .move-row .cur { color: var(--text); font-weight: 700; }
+
+    .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.2rem; }
+    select {
+      font: inherit; font-size: 0.92rem; color: var(--text); background: var(--surface-2);
+      border: 1px solid var(--line); border-radius: 8px; padding: 0.45rem 0.55rem; width: 100%;
+    }
+
+    .btn {
+      font: inherit; font-weight: 600; font-size: 0.92rem; cursor: pointer;
+      background: var(--accent); color: var(--accent-text);
+      border: none; border-radius: 8px; padding: 0.55rem 0.9rem;
+    }
+    .btn.secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
+    .btn.small { padding: 0.25rem 0.65rem; font-size: 0.8rem; }
+    .btn:hover:not(:disabled) { filter: brightness(1.1); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .button-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 0.5rem; }
+    [hidden] { display: none !important; }
+
+    @media (max-width: 860px) {
+      .game { grid-template-columns: minmax(0, 1fr); }
+      .board-area { grid-template-columns: 22px minmax(0, 1fr); column-gap: 8px; }
+      #moves { height: 150px; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1><a href="index.html">Nova Chess</a></h1>
+    <p>Train every phase of the game.</p>
+
+    <nav>
+      <ul>
+        <li><a href="index.html#openings">Opening Training</a></li>
+        <li><a href="index.html#middlegame">Middlegame Training</a></li>
+        <li><a href="index.html#endgame">Endgame Training</a></li>
+        <li><a href="engine.html" aria-current="page">Chess Engine</a></li>
+        <li><a href="index.html#contact">Contact</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <section id="engine">
+      <h2 class="title">Chess Engine</h2>
+      <p class="lead">Play against Stockfish and watch the evaluation bar to see who is winning.</p>
+
+      <div class="game">
+
+        <div class="board-area">
+          <div class="player-card" id="card-top"></div>
+
+          <div class="evalbar" id="evalbar" role="img" aria-label="Evaluation: equal">
+            <div class="eval-fill" id="eval-fill"></div>
+            <div class="eval-label" id="eval-label">0.0</div>
+          </div>
+
+          <div class="board-slot" id="board-slot">
+            <div id="board" role="grid" aria-label="Chess board"></div>
+          </div>
+
+          <div class="player-card" id="card-bottom"></div>
+        </div>
+
+        <aside class="side">
+          <div class="pill">
+            <span class="pill-state"><span class="led" id="led"></span><span id="engine-text">Engine loading…</span></span>
+            <button class="btn small" id="retry" type="button" hidden>Retry</button>
+          </div>
+
+          <div>
+            <p id="status" role="status" aria-live="polite">Loading…</p>
+            <p id="eval-text">Evaluation: 0.0</p>
+            <p id="notice" role="status" aria-live="polite"></p>
+          </div>
+
+          <div id="moves" aria-label="Move list">No moves yet.</div>
+
+          <div class="field-row">
+            <div>
+              <label for="level">Difficulty</label>
+              <select id="level">
+                <option value="easy">Weakest</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Strongest</option>
+              </select>
+            </div>
+            <div>
+              <label for="side">You play</label>
+              <select id="side">
+                <option value="w">White</option>
+                <option value="b">Black</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="button-row">
+            <button class="btn" id="new-game" type="button">New game</button>
+            <button class="btn secondary" id="undo" type="button">Undo</button>
+            <button class="btn secondary" id="flip" type="button">Flip</button>
+          </div>
+        </aside>
+
+      </div>
+    </section>
+  </main>
+
+  <footer id="contact">
+    <h2>Contact</h2>
+    <p>Contact details coming soon.</p>
+    <p>&copy; 2026 Nova Chess. All rights reserved.</p>
+    <p>Piece set: cburnett by Colin M. L. Burnett, via Lichess (GPLv2+).</p>
+  </footer>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <script>
+    // To host Stockfish yourself, download stockfish.js into your repository
+    // and change this to "stockfish.js". Loading it from your own site is more reliable.
+    // Piece images (the cburnett set used by Lichess). To host them yourself, put the
+    // twelve files (wK.svg, wQ.svg ... bP.svg) in a "pieces" folder and use "pieces" here.
+    const PIECE_BASE = "https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett";
+    const STOCKFISH_URL = "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js";
+
+    // skill: Stockfish Skill Level (0 to 20). time: thinking time in milliseconds.
+    const LEVELS = {
+      easy:   { skill: 1,  time: 200,  name: "Weakest" },
+      medium: { skill: 10, time: 800,  name: "Medium" },
+      hard:   { skill: 20, time: 2000, name: "Strongest" }
+    };
+    const ANALYSIS = { skill: 20, time: 900 };
+
+    const $ = (id) => document.getElementById(id);
+    const game = new Chess();
+
+    let playerColor = "w";
+    let orientation = "w";
+    let selected = null;
+    let legalTargets = [];
+    let lastMove = null;
+    let thinking = false;
+
+    // Evaluation from White's point of view.
+    // kind: "cp" (centipawns), "mate" (moves to mate, negative if Black mates), "final" (game over)
+    let evalState = { kind: "cp", value: 0, label: "0.0" };
+
+    const GLYPHS = { k: "\u265A", q: "\u265B", r: "\u265C", b: "\u265D", n: "\u265E", p: "\u265F\uFE0E" };
+
+    /* ---------- Rendering ---------- */
+
+    function kingSquare(color) {
+      const rows = game.board();
+      for (let r = 0; r < 8; r++) {
+        for (let f = 0; f < 8; f++) {
+          const p = rows[r][f];
+          if (p && p.type === "k" && p.color === color) return "abcdefgh"[f] + (8 - r);
+        }
+      }
+      return null;
+    }
+
+    function renderBoard() {
+      const board = $("board");
+      board.innerHTML = "";
+      const ranks = orientation === "w" ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
+      const files = orientation === "w" ? [0, 1, 2, 3, 4, 5, 6, 7] : [7, 6, 5, 4, 3, 2, 1, 0];
+      const checkSq = game.in_check() ? kingSquare(game.turn()) : null;
+      const names = { k: "king", q: "queen", r: "rook", b: "bishop", n: "knight", p: "pawn" };
+
+      ranks.forEach((rank, rIdx) => {
+        files.forEach((file, fIdx) => {
+          const sq = "abcdefgh"[file] + rank;
+          const piece = game.get(sq);
+          const el = document.createElement("button");
+          el.type = "button";
+          el.className = "square " + ((file + rank) % 2 === 1 ? "dark" : "light");
+          el.dataset.sq = sq;
+
+          if (lastMove && (sq === lastMove.from || sq === lastMove.to)) el.classList.add("last");
+          if (sq === selected) el.classList.add("selected");
+          if (sq === checkSq) el.classList.add("check");
+          if (legalTargets.includes(sq)) {
+            el.classList.add("target");
+            if (piece) el.classList.add("has-piece");
+          }
+
+          let label = sq;
+          if (piece) {
+            label += ", " + (piece.color === "w" ? "white " : "black ") + names[piece.type];
+            const img = document.createElement("img");
+            img.className = "piece";
+            img.alt = "";
+            img.draggable = false;
+            img.src = PIECE_BASE + "/" + piece.color + piece.type.toUpperCase() + ".svg";
+            img.onerror = () => {
+              // If the image cannot load, fall back to a text symbol.
+              const span = document.createElement("span");
+              span.className = "piece glyph " + piece.color;
+              span.textContent = GLYPHS[piece.type];
+              img.replaceWith(span);
+            };
+            el.appendChild(img);
+          }
+          el.setAttribute("aria-label", label);
+
+          el.style.setProperty("--x", fIdx);
+          el.style.setProperty("--y", rIdx);
+
+          if (fIdx === 7) {
+            const c = document.createElement("span");
+            c.className = "coord rank";
+            c.textContent = rank;
+            el.appendChild(c);
+          }
+          if (rIdx === 7) {
+            const c = document.createElement("span");
+            c.className = "coord file";
+            c.textContent = "abcdefgh"[file];
+            el.appendChild(c);
+          }
+          board.appendChild(el);
+        });
+      });
+      playPendingAnimation();
+    }
+
+    // ---------- Move animations ----------
+    let pendingAnim = null;
+
+    function pieceSrc(color, type) {
+      return PIECE_BASE + "/" + color + type.toUpperCase() + ".svg";
+    }
+
+    // Describes what should animate after a move: the slide, a captured piece fading, a castling rook.
+    function animFromMove(m, slide) {
+      const a = { from: m.from, to: m.to, slide, captured: null, rook: null };
+      if (m.captured) {
+        a.captured = {
+          type: m.captured,
+          color: m.color === "w" ? "b" : "w",
+          sq: m.flags.indexOf("e") !== -1 ? m.to[0] + m.from[1] : m.to // en passant captures beside the pawn
+        };
+      }
+      if (m.flags.indexOf("k") !== -1) a.rook = m.color === "w" ? { from: "h1", to: "f1" } : { from: "h8", to: "f8" };
+      else if (m.flags.indexOf("q") !== -1) a.rook = m.color === "w" ? { from: "a1", to: "d1" } : { from: "a8", to: "d8" };
+      return a;
+    }
+
+    function squareCoords(sq) {
+      const file = "abcdefgh".indexOf(sq[0]);
+      const rank = parseInt(sq[1], 10);
+      return orientation === "w" ? { c: file, r: 8 - rank } : { c: 7 - file, r: rank - 1 };
+    }
+
+    function slidePiece(from, to) {
+      const target = $("board").querySelector('[data-sq="' + to + '"] .piece');
+      if (!target || !target.animate) return;
+      const size = $("board").getBoundingClientRect().width / 8;
+      const a = squareCoords(from);
+      const b = squareCoords(to);
+      target.style.zIndex = 5;
+      target.animate(
+        [
+          { transform: "translate(" + (a.c - b.c) * size + "px, " + (a.r - b.r) * size + "px)" },
+          { transform: "translate(0, 0)" }
+        ],
+        { duration: 220, easing: "cubic-bezier(0.25, 0.8, 0.3, 1)" }
+      );
+    }
+
+    function fadeCaptured(c) {
+      const sqEl = $("board").querySelector('[data-sq="' + c.sq + '"]');
+      if (!sqEl || !sqEl.animate) return;
+      const img = document.createElement("img");
+      img.className = "piece";
+      img.alt = "";
+      img.draggable = false;
+      img.src = pieceSrc(c.color, c.type);
+      img.style.zIndex = 0; // under the piece that took it
+      sqEl.appendChild(img);
+      const anim = img.animate(
+        [{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(0.6)" }],
+        { duration: 280, easing: "ease-out", fill: "forwards" }
+      );
+      anim.onfinish = () => img.remove();
+    }
+
+    function playPendingAnimation() {
+      if (!pendingAnim) return;
+      const a = pendingAnim;
+      pendingAnim = null;
+      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (a.slide) slidePiece(a.from, a.to);
+      if (a.rook) slidePiece(a.rook.from, a.rook.to);
+      if (a.captured) fadeCaptured(a.captured);
+    }
+
+    function renderMoves() {
+      const box = $("moves");
+      const h = game.history();
+      box.innerHTML = "";
+      if (!h.length) { box.textContent = "No moves yet."; return; }
+
+      for (let i = 0; i < h.length; i += 2) {
+        const row = document.createElement("div");
+        row.className = "move-row";
+        const num = document.createElement("span");
+        num.className = "num";
+        num.textContent = i / 2 + 1 + ".";
+        row.appendChild(num);
+        [i, i + 1].forEach((idx) => {
+          const cell = document.createElement("span");
+          cell.textContent = h[idx] || "";
+          if (idx === h.length - 1) cell.className = "cur";
+          row.appendChild(cell);
+        });
+        box.appendChild(row);
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function renderStatus() {
+      let text;
+      if (game.in_checkmate()) {
+        text = (game.turn() === "w" ? "Black" : "White") + " wins by checkmate.";
+      } else if (game.in_stalemate()) {
+        text = "Draw by stalemate.";
+      } else if (game.in_threefold_repetition()) {
+        text = "Draw by repetition.";
+      } else if (game.insufficient_material()) {
+        text = "Draw by insufficient material.";
+      } else if (game.in_draw()) {
+        text = "Draw by the fifty-move rule.";
+      } else if (thinking) {
+        text = "Stockfish is thinking…";
+      } else if (game.turn() !== playerColor && engineState !== "ready") {
+        text = engineState === "failed" ? "The engine is not loaded." : "Waiting for the engine to load…";
+      } else if (game.turn() === playerColor) {
+        text = "Your move" + (game.in_check() ? " (you are in check)." : ".");
+      } else {
+        text = "Stockfish to move.";
+      }
+      $("status").textContent = text;
+    }
+
+    function renderCards() {
+      const bottomColor = orientation;
+      const topColor = orientation === "w" ? "b" : "w";
+      fillCard($("card-top"), topColor);
+      fillCard($("card-bottom"), bottomColor);
+    }
+
+    function fillCard(el, color) {
+      el.innerHTML = "";
+      const dot = document.createElement("span");
+      dot.className = "dot " + color;
+      const name = document.createElement("span");
+      const isPlayer = color === playerColor;
+      name.textContent = isPlayer ? "You" : "Stockfish";
+      el.appendChild(dot);
+      el.appendChild(name);
+
+      const tag = document.createElement("span");
+      tag.className = "tag";
+      if (!isPlayer) tag.textContent = LEVELS[$("level").value].name + (thinking ? " · thinking…" : "");
+      el.appendChild(tag);
+    }
+
+    function formatCp(cp) {
+      const v = cp / 100;
+      return (v > 0 ? "+" : "") + v.toFixed(1);
+    }
+
+    function renderEval() {
+      let pct, label, whiteBetter;
+      if (evalState.kind === "mate") {
+        pct = evalState.value > 0 ? 100 : 0;
+        label = "M" + Math.abs(evalState.value);
+        whiteBetter = evalState.value > 0;
+      } else if (evalState.kind === "final") {
+        pct = evalState.value;
+        label = evalState.label;
+        whiteBetter = pct >= 50;
+      } else {
+        const cp = Math.max(-1000, Math.min(1000, evalState.value));
+        pct = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+        label = Math.abs(evalState.value) < 5 ? "0.0" : formatCp(evalState.value);
+        whiteBetter = evalState.value >= 0;
+      }
+
+      const whiteAtBottom = orientation === "w";
+      const fill = $("eval-fill");
+      fill.style.height = pct + "%";
+      fill.style.top = whiteAtBottom ? "auto" : "0";
+      fill.style.bottom = whiteAtBottom ? "0" : "auto";
+
+      const lab = $("eval-label");
+      const atBottom = whiteBetter ? whiteAtBottom : !whiteAtBottom;
+      lab.style.top = atBottom ? "auto" : "0";
+      lab.style.bottom = atBottom ? "0" : "auto";
+      lab.style.color = whiteBetter ? "#1b1f23" : "#f1efe8";
+      lab.textContent = label;
+
+      $("eval-text").textContent = "Evaluation: " + label;
+      $("evalbar").setAttribute("aria-label", "Evaluation: " + label);
+    }
+
+    function renderAll() {
+      renderBoard();
+      renderMoves();
+      renderStatus();
+      renderCards();
+      renderEval();
+    }
+
+    function setNotice(msg) { $("notice").textContent = msg || ""; }
+
+    function setBusy(state) {
+      thinking = state;
+      $("new-game").disabled = state;
+      $("undo").disabled = state;
+      renderStatus();
+      renderCards();
+    }
+
+    /* ---------- Player input ---------- */
+
+    let drag = null;
+
+    $("board").addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const el = e.target.closest(".square");
+      if (!el) return;
+      const sq = el.dataset.sq;
+      onSquare(sq); // selects the piece, or plays the move if a target square was tapped
+      if (selected === sq && legalTargets.length) {
+        drag = { from: sq, x: e.clientX, y: e.clientY, active: false, ghost: null, pieceEl: null, size: 0 };
+      }
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      if (!drag.active) {
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+        startDrag();
+        if (!drag) return;
+      }
+      drag.ghost.style.transform =
+        "translate(" + (e.clientX - drag.size / 2) + "px, " + (e.clientY - drag.size / 2) + "px) scale(1.1)";
+    });
+
+    window.addEventListener("pointerup", (e) => { if (drag) endDrag(e); });
+    window.addEventListener("pointercancel", () => { cleanupDrag(); });
+
+    function startDrag() {
+      const board = $("board");
+      const srcEl = board.querySelector('[data-sq="' + drag.from + '"]');
+      const pieceEl = srcEl && srcEl.querySelector(".piece");
+      if (!pieceEl || pieceEl.tagName !== "IMG") { drag = null; return; }
+
+      const size = board.getBoundingClientRect().width / 8;
+      const ghost = document.createElement("img");
+      ghost.className = "drag-ghost";
+      ghost.alt = "";
+      ghost.draggable = false;
+      ghost.src = pieceEl.src;
+      ghost.style.width = size + "px";
+      ghost.style.height = size + "px";
+      document.body.appendChild(ghost);
+
+      pieceEl.style.opacity = "0.3";
+      drag.ghost = ghost;
+      drag.pieceEl = pieceEl;
+      drag.size = size;
+      drag.active = true;
+    }
+
+    function cleanupDrag() {
+      if (drag) {
+        if (drag.ghost) drag.ghost.remove();
+        if (drag.pieceEl) drag.pieceEl.style.opacity = "";
+      }
+      drag = null;
+    }
+
+    function endDrag(e) {
+      const d = drag;
+      if (!d.active) { drag = null; return; }
+      d.ghost.style.display = "none";
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const target = under && under.closest ? under.closest(".square") : null;
+      const to = target ? target.dataset.sq : null;
+      cleanupDrag();
+      if (to && to !== d.from && legalTargets.indexOf(to) !== -1) playMove(d.from, to, false);
+    }
+
+    // Keyboard activation (Enter or Space on a focused square) fires a click with no mouse detail.
+    $("board").addEventListener("click", (e) => {
+      if (e.detail !== 0) return;
+      const el = e.target.closest(".square");
+      if (el) onSquare(el.dataset.sq);
+    });
+
+    function onSquare(sq) {
+      if (thinking || game.game_over() || game.turn() !== playerColor) return;
+
+      if (selected && legalTargets.includes(sq)) {
+        playMove(selected, sq);
+        return;
+      }
+      const piece = game.get(sq);
+      if (piece && piece.color === playerColor) {
+        selected = sq;
+        legalTargets = game.moves({ square: sq, verbose: true }).map((m) => m.to);
+      } else {
+        selected = null;
+        legalTargets = [];
+      }
+      renderBoard();
+    }
+
+    function playMove(from, to, animate) {
+      const move = game.move({ from, to, promotion: "q" });
+      if (!move) return;
+      lastMove = { from: move.from, to: move.to };
+      pendingAnim = animFromMove(move, animate !== false);
+      selected = null;
+      legalTargets = [];
+      setNotice("");
+      renderAll();
+      pump();
+    }
+
+    /* ---------- Engine (Stockfish in a web worker) ---------- */
+
+    let sf = null;
+    let engineState = "loading"; // "loading" | "ready" | "failed"
+    let currentJob = null;
+    let queue = Promise.resolve();
+
+    function renderEngineState() {
+      $("led").className = "led " + (engineState === "ready" ? "ready" : engineState === "failed" ? "failed" : "");
+      $("engine-text").textContent =
+        engineState === "ready" ? "Stockfish ready" :
+        engineState === "failed" ? "Engine failed to load" : "Engine loading…";
+      $("retry").hidden = engineState !== "failed";
+    }
+
+    function setEngineState(state) {
+      engineState = state;
+      renderEngineState();
+      renderStatus();
+    }
+
+    // The engine starts loading as soon as the page opens.
+    async function initEngine() {
+      if (sf) { sf.terminate(); sf = null; }
+      currentJob = null;
+      queue = Promise.resolve();
+      thinking = false;
+      setEngineState("loading");
+
+      try {
+        // Browsers refuse to start a Worker from another origin,
+        // so the script is downloaded and started from a Blob instead.
+        const res = await fetch(STOCKFISH_URL);
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const code = await res.text();
+        const blobUrl = URL.createObjectURL(new Blob([code], { type: "application/javascript" }));
+        sf = new Worker(blobUrl);
+        sf.onerror = () => setEngineState("failed");
+        sf.onmessage = (e) => onEngineLine(String(e.data));
+        sf.postMessage("uci");
+        setTimeout(() => { if (engineState === "loading") setEngineState("failed"); }, 25000);
+      } catch (err) {
+        setEngineState("failed");
+      }
+    }
+
+    function onEngineLine(line) {
+      if (line === "uciok") {
+        sf.postMessage("isready");
+      } else if (line === "readyok") {
+        if (engineState !== "ready") {
+          setEngineState("ready");
+          pump();
+        }
+      } else if (line.startsWith("info") && currentJob) {
+        parseInfo(line, currentJob);
+      } else if (line.startsWith("bestmove")) {
+        const job = currentJob;
+        currentJob = null;
+        if (job) job.resolve({ best: line.split(" ")[1], stopped: !!job.stopped });
+      }
+    }
+
+    function parseInfo(line, job) {
+      if (job.stopped || line.indexOf(" score ") === -1) return;
+      if (/ (lowerbound|upperbound)/.test(line)) return;
+      const mpv = line.match(/ multipv (\d+)/);
+      if (mpv && mpv[1] !== "1") return;
+      const m = line.match(/ score (cp|mate) (-?\d+)/);
+      if (!m) return;
+      if (job.fen !== game.fen()) return;
+
+      const sign = job.fen.split(" ")[1] === "w" ? 1 : -1; // scores are from the side to move
+      const value = parseInt(m[2], 10) * sign;
+      evalState = { kind: m[1] === "mate" ? "mate" : "cp", value };
+      renderEval();
+    }
+
+    // Runs one search at a time. A new job stops the running one first.
+    function runJob(job) {
+      if (currentJob) {
+        currentJob.stopped = true;
+        sf.postMessage("stop");
+      }
+      const p = queue.then(() => new Promise((resolve) => {
+        job.resolve = resolve;
+        currentJob = job;
+        sf.postMessage("setoption name Skill Level value " + job.skill);
+        sf.postMessage("position fen " + job.fen);
+        sf.postMessage("go movetime " + job.time);
+      }));
+      queue = p;
+      return p;
+    }
+
+    function setFinalEval() {
+      if (game.in_checkmate()) {
+        const whiteWon = game.turn() === "b";
+        evalState = { kind: "final", value: whiteWon ? 100 : 0, label: whiteWon ? "1-0" : "0-1" };
+      } else {
+        evalState = { kind: "final", value: 50, label: "\u00BD" };
+      }
+      renderEval();
+    }
+
+    // Decides what the engine should do for the current position.
+    async function pump() {
+      if (engineState !== "ready" || thinking) return;
+
+      if (game.game_over()) {
+        setFinalEval();
+        return;
+      }
+      if (game.turn() === playerColor) {
+        // Player's turn: analyse the position at full strength to update the eval bar.
+        runJob({ fen: game.fen(), skill: ANALYSIS.skill, time: ANALYSIS.time });
+        return;
+      }
+
+      // Engine's turn.
+      setBusy(true);
+      try {
+        const level = LEVELS[$("level").value];
+        const result = await runJob({ fen: game.fen(), skill: level.skill, time: level.time });
+        const uci = result.best;
+        if (!uci || uci === "(none)") throw new Error("Stockfish found no move.");
+        const m = game.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || "q" });
+        if (m) {
+          lastMove = { from: m.from, to: m.to };
+          pendingAnim = animFromMove(m, true);
+        }
+      } catch (err) {
+        setNotice(err.message);
+      } finally {
+        setBusy(false);
+        renderAll();
+        pump();
+      }
+    }
+
+    /* ---------- Controls ---------- */
+
+    function newGame() {
+      game.reset();
+      playerColor = $("side").value;
+      orientation = playerColor;
+      selected = null;
+      legalTargets = [];
+      lastMove = null;
+      pendingAnim = null;
+      evalState = { kind: "cp", value: 0, label: "0.0" };
+      setNotice("");
+      renderAll();
+      pump();
+    }
+
+    function undo() {
+      if (thinking) return;
+      if (!game.undo()) return;
+      if (game.turn() !== playerColor) game.undo();
+      lastMove = null;
+      pendingAnim = null;
+      selected = null;
+      legalTargets = [];
+      setNotice("");
+      renderAll();
+      pump();
+    }
+
+    $("new-game").addEventListener("click", newGame);
+    $("undo").addEventListener("click", undo);
+    $("flip").addEventListener("click", () => {
+      orientation = orientation === "w" ? "b" : "w";
+      renderAll();
+    });
+    $("side").addEventListener("change", newGame);
+    $("level").addEventListener("change", renderCards);
+    $("retry").addEventListener("click", () => { initEngine(); });
+
+    /* ---------- Wood texture (drawn in the browser, no image files) ---------- */
+
+    // "board": the grain flows across the whole board, like a real wooden board (Lichess style).
+    // "tile":  every light square is identical and every dark square is identical.
+    const TEXTURE_MODE = "board";
+
+    function hash(ix, iy, seed) {
+      let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      h = h ^ (h >>> 16);
+      return (h >>> 0) / 4294967295;
+    }
+    function vnoise(x, y, seed) {
+      const ix = Math.floor(x), iy = Math.floor(y);
+      const fx = x - ix, fy = y - iy;
+      const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+      const a = hash(ix, iy, seed), b = hash(ix + 1, iy, seed);
+      const c = hash(ix, iy + 1, seed), d = hash(ix + 1, iy + 1, seed);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+    }
+    function fbm(x, y, seed, octaves) {
+      let sum = 0, amp = 0.5, freq = 1, norm = 0;
+      for (let i = 0; i < octaves; i++) {
+        sum += amp * vnoise(x * freq, y * freq, seed + i * 17);
+        norm += amp; amp *= 0.5; freq *= 2;
+      }
+      return sum / norm;
+    }
+
+    const WOOD = {
+      light: { a: [233, 204, 156], b: [200, 160, 104] },
+      dark:  { a: [170, 116, 72],  b: [112, 69, 40] }
+    };
+
+    // xb, yb are positions in board units (0 to 8). Returns [r, g, b].
+    function woodPixel(xb, yb, isDark, seed) {
+      const warp = fbm(xb * 0.5, yb * 0.2, seed, 3);                 // slow bends in the grain
+      const ring = xb * 1.7 + warp * 4.0 + yb * 0.25;                  // grain runs top to bottom, slightly tilted
+      const band = Math.pow(0.5 + 0.5 * Math.sin(ring * Math.PI * 2), 1.4);
+      const fibre = fbm(xb * 6, yb * 0.7, seed + 50, 3);               // fine fibres along the grain
+      const t = Math.min(1, Math.max(0, 0.5 * band + 0.5 * fibre));
+      const p = isDark ? WOOD.dark : WOOD.light;
+      return [
+        p.a[0] + (p.b[0] - p.a[0]) * t,
+        p.a[1] + (p.b[1] - p.a[1]) * t,
+        p.a[2] + (p.b[2] - p.a[2]) * t
+      ];
+    }
+
+    function drawCanvas(size, pixelFn) {
+      const c = document.createElement("canvas");
+      c.width = c.height = size;
+      const ctx = c.getContext("2d");
+      const img = ctx.createImageData(size, size);
+      const d = img.data;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const [r, g, b] = pixelFn(x, y);
+          const i = (y * size + x) * 4;
+          d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      return c.toDataURL("image/jpeg", 0.92);
+    }
+
+    function applyWoodTexture() {
+      const board = $("board");
+      try {
+        if (TEXTURE_MODE === "tile") {
+          const S = 128;
+          ["light", "dark"].forEach((name) => {
+            const url = drawCanvas(S, (x, y) => woodPixel(3 + x / S, 2 + y / S, name === "dark", 11));
+            board.style.setProperty("--tex-" + name, 'url("' + url + '")');
+          });
+          board.classList.add("tile");
+        } else {
+          const S = 96;
+          const url = drawCanvas(S * 8, (x, y) => {
+            const col = Math.floor(x / S), row = Math.floor(y / S);
+            const [r, g, b] = woodPixel(x / S, y / S, (col + row) % 2 === 1, 11);
+            const k = 1 + (hash(col, row, 5) - 0.5) * 0.09; // each square is a touch lighter or darker
+            return [r * k, g * k, b * k];
+          });
+          board.style.backgroundImage = 'url("' + url + '")';
+          board.style.backgroundSize = "100% 100%";
+        }
+        board.classList.add("textured");
+      } catch (err) {
+        // Without canvas support the plain colours stay.
+      }
+    }
+    setTimeout(applyWoodTexture, 0);
+
+    /* ---------- Start ---------- */
+
+    // Snap the board width to a multiple of 8 pixels so all 64 squares are exactly the same size.
+    const slot = $("board-slot");
+    function fitBoard() {
+      const w = Math.floor(slot.getBoundingClientRect().width / 8) * 8;
+      if (w > 0) $("board").style.width = w + "px";
+    }
+    if (window.ResizeObserver) new ResizeObserver(fitBoard).observe(slot);
+    window.addEventListener("resize", fitBoard);
+    fitBoard();
+
+    renderEngineState();
+    initEngine();
+    newGame();
+  </script>
+</body>
+</html>
