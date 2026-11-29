@@ -16,8 +16,8 @@
       --muted: #9aa3a9;
       --accent: #8fc48f;
       --accent-text: #11200f;
-      --sq-light: #dcbc8a;
-      --sq-dark: #96673f;
+      --sq-light: #d2b27c;
+      --sq-dark: #865934;
       --warn: #e0a96d;
       --bad: #e07a6d;
     }
@@ -115,7 +115,7 @@
     }
     .eval-label {
       position: absolute; left: 0; right: 0; z-index: 2;
-      text-align: center; font-size: 0.6rem; font-weight: 700; line-height: 1.2;
+      text-align: center; font-size: 0.7rem; font-weight: 700; line-height: 1.2;
       padding: 4px 0; pointer-events: none;
     }
 
@@ -132,12 +132,15 @@
       container-type: inline-size;
       touch-action: none;
       box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+      /* Solid wood colour behind the squares so the board is never white, even before the texture loads. */
+      background-color: var(--sq-dark);
     }
     .square {
       --x: 0; --y: 0;
       position: relative;
       display: flex; align-items: center; justify-content: center;
       margin: 0; padding: 0; border: none; border-radius: 0;
+      background: transparent;
       font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif;
       font-size: min(9vw, 52px);
       font-size: 10.5cqw;
@@ -223,7 +226,7 @@
       color: var(--muted);
     }
     .move-row { display: grid; grid-template-columns: 2.2rem 1fr 1fr; padding: 1px 0; }
-    .move-row .num { color: #6d777e; }
+    .move-row .num { color: #8a949b; }
     .move-row .cur { color: var(--text); font-weight: 700; }
 
     .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
@@ -360,18 +363,19 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
   <script>
-    // To host Stockfish yourself, download stockfish.js into your repository
-    // and change this to "stockfish.js". Loading it from your own site is more reliable.
-    // Piece images (the cburnett set used by Lichess). To host them yourself, put the
-    // twelve files (wK.svg, wQ.svg ... bP.svg) in a "pieces" folder and use "pieces" here.
+    // Stockfish 19, lite single-threaded build (about 1.7 MB, no special server headers needed).
+    // Put "stockfish-19-lite-single.js" and "stockfish-19-lite-single.wasm" in the same folder as this page
+    // and serve the folder from a web server or host. Browsers block Workers opened straight from a file on disk.
+    // Download from: https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.js
+    //                https://unpkg.com/stockfish@19.0.1/bin/stockfish-19-lite-single.wasm
     const PIECE_BASE = "https://cdn.jsdelivr.net/gh/lichess-org/lila@master/public/piece/cburnett";
-    const STOCKFISH_URL = "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js";
+    const STOCKFISH_URL = "stockfish-19-lite-single.js";
 
     // skill: Stockfish Skill Level (0 to 20). time: thinking time in milliseconds.
     const LEVELS = {
       easy:   { skill: 1,  time: 400,  name: "Weakest" },
-      medium: { skill: 10, time: 1400, name: "Medium" },
-      hard:   { skill: 20, time: 3000, name: "Strongest" }
+      medium: { skill: 14, time: 1500, name: "Medium" },
+      hard:   { skill: 20, time: 5000, name: "Strongest" }
     };
     const ANALYSIS = { skill: 20, time: 1600 };
 
@@ -389,7 +393,7 @@
     // kind: "cp" (centipawns), "mate" (moves to mate, negative if Black mates), "final" (game over)
     let evalState = { kind: "cp", value: 0, label: "0.0" };
 
-    const GLYPHS = { k: "\u265A", q: "\u265B", r: "\u265C", b: "\u265D", n: "\u265E", p: "\u265F\uFE0E" };
+    const GLYPHS = { k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟︎" };
 
     /* ---------- Rendering ---------- */
 
@@ -776,7 +780,7 @@
       pump();
     }
 
-    /* ---------- Engine (Stockfish in a web worker) ---------- */
+    /* ---------- Engine (Stockfish 19 in a web worker) ---------- */
 
     let sf = null;
     let engineState = "loading"; // "loading" | "ready" | "failed"
@@ -786,7 +790,7 @@
     function renderEngineState() {
       $("led").className = "led " + (engineState === "ready" ? "ready" : engineState === "failed" ? "failed" : "");
       $("engine-text").textContent =
-        engineState === "ready" ? "Stockfish ready" :
+        engineState === "ready" ? "Stockfish 19 ready" :
         engineState === "failed" ? "Engine failed to load" : "Engine loading…";
       $("retry").hidden = engineState !== "failed";
     }
@@ -798,7 +802,7 @@
     }
 
     // The engine starts loading as soon as the page opens.
-    async function initEngine() {
+    function initEngine() {
       if (sf) { sf.terminate(); sf = null; }
       currentJob = null;
       queue = Promise.resolve();
@@ -806,13 +810,8 @@
       setEngineState("loading");
 
       try {
-        // Browsers refuse to start a Worker from another origin,
-        // so the script is downloaded and started from a Blob instead.
-        const res = await fetch(STOCKFISH_URL);
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const code = await res.text();
-        const blobUrl = URL.createObjectURL(new Blob([code], { type: "application/javascript" }));
-        sf = new Worker(blobUrl);
+        // The engine files sit next to this page, so the Worker can load them directly.
+        sf = new Worker(STOCKFISH_URL);
         sf.onerror = () => setEngineState("failed");
         sf.onmessage = (e) => onEngineLine(String(e.data));
         sf.postMessage("uci");
@@ -876,7 +875,7 @@
         const whiteWon = game.turn() === "b";
         evalState = { kind: "final", value: whiteWon ? 100 : 0, label: whiteWon ? "1-0" : "0-1" };
       } else {
-        evalState = { kind: "final", value: 50, label: "\u00BD" };
+        evalState = { kind: "final", value: 50, label: "½" };
       }
       renderEval();
     }
@@ -985,17 +984,17 @@
     }
 
     const WOOD = {
-      light: { a: [233, 204, 156], b: [200, 160, 104] },
-      dark:  { a: [170, 116, 72],  b: [112, 69, 40] }
+      light: { a: [224, 194, 142], b: [194, 156, 98] },
+      dark:  { a: [148, 100, 60],  b: [110, 68, 37] }
     };
 
     // xb, yb are positions in board units (0 to 8). Returns [r, g, b].
     function woodPixel(xb, yb, isDark, seed) {
-      const warp = fbm(xb * 0.5, yb * 0.2, seed, 3);                 // slow bends in the grain
-      const ring = xb * 1.7 + warp * 4.0 + yb * 0.25;                  // grain runs top to bottom, slightly tilted
-      const band = Math.pow(0.5 + 0.5 * Math.sin(ring * Math.PI * 2), 1.4);
-      const fibre = fbm(xb * 6, yb * 0.7, seed + 50, 3);               // fine fibres along the grain
-      const t = Math.min(1, Math.max(0, 0.5 * band + 0.5 * fibre));
+      const warp = fbm(xb * 0.45, yb * 0.12, seed, 3);                 // slow bends in the grain
+      const ring = xb * 1.35 + warp * 2.6 + yb * 0.08;                  // grain runs top to bottom, slightly tilted
+      const band = Math.pow(0.5 + 0.5 * Math.sin(ring * Math.PI * 2), 1.2);
+      const fibre = fbm(xb * 8, yb * 0.35, seed + 50, 3);               // fine fibres along the grain
+      const t = Math.min(1, Math.max(0, 0.38 * band + 0.62 * fibre));
       const p = isDark ? WOOD.dark : WOOD.light;
       return [
         p.a[0] + (p.b[0] - p.a[0]) * t,
@@ -1045,6 +1044,7 @@
         board.classList.add("textured");
       } catch (err) {
         // Without canvas support the plain colours stay.
+        console.warn("Wood texture could not be drawn:", err);
       }
     }
     setTimeout(applyWoodTexture, 0);
